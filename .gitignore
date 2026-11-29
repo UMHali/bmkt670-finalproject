@@ -5,3 +5,4 @@ __pycache__/
 data/raw/
 data/clean/
 .DS_Store
+model/game_duration_model.joblib

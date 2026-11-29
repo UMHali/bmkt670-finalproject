@@ -8,6 +8,7 @@
 import os
 import warnings
 
+import joblib
 import matplotlib.pyplot as plt
 import pandas as pd
 import psycopg2
@@ -346,4 +347,19 @@ connection.close()
 print(
     f"\nSaved {len(predictions)} predictions "
     "to model_predictions."
+)
+
+model_bundle = {
+    "model": knn,
+    "scaler": standard_scaler,
+    "feature_columns": feature_columns
+}
+
+joblib.dump(
+    model_bundle,
+    "model/game_duration_model.joblib"
+)
+
+print(
+    "Saved model/game_duration_model.joblib."
 )
