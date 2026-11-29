@@ -9,15 +9,16 @@ steps = [
     "etl/transform.py",
     "etl/load.py",
     "etl/quality_checks.py",
-    "model/train_model.py"
+    "model/train_model.py",
+    "ai/generate_summaries.py"
 ]
 
 for step in steps:
     print(f"\n=== Running {step} ===")
 
     result = subprocess.run(
-    [sys.executable, step],
-    check=False
+        [sys.executable, step],
+        check=False
     )
 
     if result.returncode != 0:

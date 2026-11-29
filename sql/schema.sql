@@ -1,4 +1,5 @@
 -- Remove old tables so the schema can be run again.
+DROP TABLE IF EXISTS ai_summaries CASCADE;
 DROP TABLE IF EXISTS model_predictions CASCADE;
 DROP TABLE IF EXISTS ml_features_game_duration CASCADE;
 DROP TABLE IF EXISTS fact_weather CASCADE;
@@ -85,4 +86,10 @@ CREATE TABLE model_predictions (
     predicted DOUBLE PRECISION NOT NULL,
     error DOUBLE PRECISION NOT NULL,
     model_name TEXT NOT NULL
+);
+
+CREATE TABLE ai_summaries (
+    game_id TEXT PRIMARY KEY REFERENCES fact_game(game_id),
+    summary TEXT NOT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
