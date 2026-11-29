@@ -483,7 +483,7 @@ elif page == "3. What should we do":
         ]
 
         future_game_scaled = prediction_scaler.transform(
-            future_game
+            future_game.values
         )
 
         predicted_duration = prediction_model.predict(

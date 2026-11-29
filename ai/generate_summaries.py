@@ -1,11 +1,13 @@
 # --------------------------------------
 # File: generate_summaries.py
 # Author: Hali Evans
-# Purpose: Generate plain-language summaries of game duration predictions.
+# Purpose: Generate summaries of game duration predictions.
 # Created: November 28, 2026
 # --------------------------------------
 
+import json
 import os
+import sys
 import warnings
 
 import pandas as pd
@@ -70,6 +72,10 @@ existing_game_ids = set(
     existing_summaries["game_id"].tolist()
 )
 
+remaining_games = test_games[
+    ~test_games["game_id"].isin(existing_game_ids)
+].reset_index(drop=True)
+
 client = OpenAI()
 
 save_connection = psycopg2.connect(
@@ -82,49 +88,42 @@ save_connection = psycopg2.connect(
 
 cursor = save_connection.cursor()
 
+batch_size = 10
 generated_this_run = 0
+requests_this_run = 0
 total_input_tokens = 0
 total_output_tokens = 0
 
-for index, game in test_games.iterrows():
-    if game["game_id"] in existing_game_ids:
-        print(
-            f"Already saved {index + 1} of {len(test_games)}: "
-            f"{game['game_id']}"
-        )
-        continue
+for start in range(0, len(remaining_games), batch_size):
+    batch = remaining_games.iloc[
+        start:start + batch_size
+    ]
 
-    prediction_miss = abs(
-        game["actual"] - game["predicted"]
-    )
+    game_details = []
 
-    if game["predicted"] < game["actual"]:
-        prediction_result = (
-            f"The model underpredicted the game by "
-            f"{prediction_miss:.1f} minutes."
-        )
-    elif game["predicted"] > game["actual"]:
-        prediction_result = (
-            f"The model overpredicted the game by "
-            f"{prediction_miss:.1f} minutes."
-        )
-    else:
-        prediction_result = (
-            "The predicted and actual durations were the same."
+    for index, game in batch.iterrows():
+        prediction_miss = abs(
+            game["actual"] - game["predicted"]
         )
 
-    prompt = f"""
-You are writing for a Los Angeles Angels game-day operations manager.
+        if game["predicted"] < game["actual"]:
+            prediction_result = (
+                f"The model underpredicted the game by "
+                f"{prediction_miss:.1f} minutes."
+            )
+        elif game["predicted"] > game["actual"]:
+            prediction_result = (
+                f"The model overpredicted the game by "
+                f"{prediction_miss:.1f} minutes."
+            )
+        else:
+            prediction_result = (
+                "The predicted and actual durations were the same."
+            )
 
-Write 2-3 plain sentences summarizing this game-duration prediction.
-State the predicted duration, actual duration, and prediction miss.
-Then briefly describe relevant context from the facts provided.
-
-Use only the facts below.
-Do not add information, causes, records, or conclusions that are not
-directly supported by these facts.
-Do not claim that weather or recent game history caused the game duration.
-
+        game_details.append(
+            f"""
+Game ID: {game["game_id"]}
 Game date: {game["date_id"]}
 Opponent: {game["opponent_id"]}
 Start time: {game["start_time"]}
@@ -140,46 +139,127 @@ Predicted duration: {game["predicted"]:.1f} minutes
 Actual duration: {game["actual"]:.0f} minutes
 Prediction comparison: {prediction_result}
 """
+        )
+
+    prompt = f"""
+You are writing for a Los Angeles Angels game-day operations manager.
+
+For every game below, write a 2-3 sentence plain-language summary.
+State the predicted duration, actual duration, and prediction miss.
+Then briefly describe relevant context from the facts provided.
+
+Use only the supplied facts.
+Do not add information, causes, records, or conclusions that are not
+directly supported by the facts.
+Do not claim that weather or recent game history caused the game duration.
+Return exactly one summary for every supplied game.
+
+{"".join(game_details)}
+"""
 
     try:
         response = client.responses.create(
             model="gpt-6-luna",
             reasoning={"effort": "none"},
             input=prompt,
-            max_output_tokens=160
+            max_output_tokens=3000,
+            text={
+                "format": {
+                    "type": "json_schema",
+                    "name": "game_summaries",
+                    "strict": True,
+                    "schema": {
+                        "type": "object",
+                        "properties": {
+                            "summaries": {
+                                "type": "array",
+                                "items": {
+                                    "type": "object",
+                                    "properties": {
+                                        "game_id": {
+                                            "type": "string"
+                                        },
+                                        "summary": {
+                                            "type": "string"
+                                        }
+                                    },
+                                    "required": [
+                                        "game_id",
+                                        "summary"
+                                    ],
+                                    "additionalProperties": False
+                                }
+                            }
+                        },
+                        "required": [
+                            "summaries"
+                        ],
+                        "additionalProperties": False
+                    }
+                }
+            }
         )
     except RateLimitError:
         print()
         print("OpenAI rate limit reached.")
         print(
-            "All summaries generated before the limit "
+            "Summaries from completed batches "
             "have been saved."
         )
         break
 
-    summary = response.output_text.strip()
-
-    cursor.execute(
-        """
-        INSERT INTO ai_summaries (
-            game_id,
-            summary
-        )
-        VALUES (%s, %s);
-        """,
-        (
-            game["game_id"],
-            summary
-        )
+    result = json.loads(
+        response.output_text
     )
+
+    batch_summaries = result[
+        "summaries"
+    ]
+
+    expected_ids = set(
+        batch["game_id"].tolist()
+    )
+
+    returned_ids = set(
+        item["game_id"]
+        for item in batch_summaries
+    )
+
+    if (
+        returned_ids != expected_ids
+        or len(batch_summaries) != len(batch)
+    ):
+        print(
+            "The AI response did not return exactly "
+            "one summary for every game."
+        )
+
+        cursor.close()
+        save_connection.close()
+        sys.exit(1)
+
+    for item in batch_summaries:
+        cursor.execute(
+            """
+            INSERT INTO ai_summaries (
+                game_id,
+                summary
+            )
+            VALUES (%s, %s);
+            """,
+            (
+                item["game_id"],
+                item["summary"]
+            )
+        )
 
     save_connection.commit()
 
-    existing_game_ids.add(
-        game["game_id"]
+    generated_this_run += len(
+        batch_summaries
     )
 
-    generated_this_run += 1
+    requests_this_run += 1
 
     total_input_tokens += (
         response.usage.input_tokens
@@ -190,8 +270,9 @@ Prediction comparison: {prediction_result}
     )
 
     print(
-        f"Generated and saved {index + 1} of "
-        f"{len(test_games)}: {game['game_id']}"
+        f"Generated and saved "
+        f"{generated_this_run} summaries "
+        f"using {requests_this_run} API requests."
     )
 
 cursor.execute(
@@ -212,6 +293,11 @@ print()
 print(
     f"New summaries generated this run: "
     f"{generated_this_run}"
+)
+
+print(
+    f"API requests this run: "
+    f"{requests_this_run}"
 )
 
 print(
@@ -246,50 +332,64 @@ if generated_this_run > 0:
         f"${estimated_full_cost:.4f}"
     )
 
-if saved_total == len(test_games):
-    check_positions = [
-        0,
-        len(test_games) // 2,
-        len(test_games) - 1
-    ]
+if saved_total != len(test_games):
+    print()
+    print(
+        "AI summaries are incomplete. "
+        "Run the script again before using the dashboard."
+    )
+
+    cursor.close()
+    save_connection.close()
+    sys.exit(1)
+
+check_positions = [
+    0,
+    len(test_games) // 2,
+    len(test_games) - 1
+]
+
+print()
+print("Three summaries to check:")
+
+for position in check_positions:
+    game = test_games.iloc[position]
+
+    cursor.execute(
+        """
+        SELECT summary
+        FROM ai_summaries
+        WHERE game_id = %s;
+        """,
+        (
+            game["game_id"],
+        )
+    )
+
+    summary = cursor.fetchone()[0]
 
     print()
-    print("Three summaries to check:")
+    print(
+        f"Game ID: {game['game_id']}"
+    )
 
-    for position in check_positions:
-        game = test_games.iloc[position]
+    print(
+        f"Opponent: {game['opponent_id']}"
+    )
 
-        cursor.execute(
-            """
-            SELECT summary
-            FROM ai_summaries
-            WHERE game_id = %s;
-            """,
-            (
-                game["game_id"],
-            )
-        )
+    print(
+        f"Predicted: "
+        f"{game['predicted']:.1f} minutes"
+    )
 
-        summary = cursor.fetchone()[0]
+    print(
+        f"Actual: "
+        f"{game['actual']:.0f} minutes"
+    )
 
-        print()
-        print(
-            f"Game ID: {game['game_id']}"
-        )
-        print(
-            f"Opponent: {game['opponent_id']}"
-        )
-        print(
-            f"Predicted: "
-            f"{game['predicted']:.1f} minutes"
-        )
-        print(
-            f"Actual: "
-            f"{game['actual']:.0f} minutes"
-        )
-        print(
-            f"Summary: {summary}"
-        )
+    print(
+        f"Summary: {summary}"
+    )
 
 cursor.close()
 save_connection.close()
