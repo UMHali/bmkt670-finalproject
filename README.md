@@ -52,11 +52,19 @@ Standardized Linear Regression coefficients were used for interpretation. Game t
 The selected KNN model writes predictions for all 242 machine learning rows to the PostgreSQL model_predictions table.
 
 ## How to Run
-1. Create and activate a virtual environment
+1. Create and activate a virtual environment.
 2. Install packages: `pip install -r requirements.txt`
-3. Create a .env file with the PostgreSQL database connection information. 
-4. Run the full pipeline: `python run_pipeline.py`. A successful run ends with `Pipeline finished.`
+3. Create a `.env` file with the PostgreSQL database connection information and `OPENAI_API_KEY`.
+4. Run the full pipeline: `python run_pipeline.py`. The pipeline loads the database, runs the quality checks, trains the selected model, saves the model, creates the prediction table, and generates the AI summaries. A successful run ends with `Pipeline finished.`
 5. Confirm the database tables were created: `python db_check.py`
+6. Start the dashboard: `streamlit run dashboard/app.py`
+
+## Dashboard
+The Streamlit dashboard reads live data from PostgreSQL rather than CSV files.
+
+Page 1 shows what happened historically, including game duration over time and average duration for day and night games. Page 2 evaluates the KNN predictions against actual game durations, compares model error with the baseline, identifies the largest prediction misses, and displays AI-generated test-game summaries. Page 3 provides planning recommendations and an interactive tool that loads the saved KNN model and predicts the duration of an upcoming home game.
+
+Run the full pipeline before starting the dashboard so the database tables, model predictions, saved model, and AI summaries are available.
 
 ## AI Usage
 I used OpenAI Codex through Visual Studio Code as a coding agent for portions of this final project, including the Database Design & Setup work and the Transform, Load, ML Feature Table, and Data Quality work.
@@ -70,3 +78,5 @@ Codex helped with the PostgreSQL syntax in `sql/schema.sql` using the database d
 During source validation, Codex identified problems that required additional review, including the capped combined Statcast export, doubleheader matching, differences in team abbreviations, automatic ball and automatic strike records, and missing values in the raw weather data. I reviewed these findings and made the project decisions about how each issue should be handled.
 
 I reviewed every AI-generated file and the code it contained. I revised code when it used approaches I had not learned or could not explain, and I changed it to use methods consistent with this course or other coursework I understand. I then ran and checked the final scripts and pipeline myself and reviewed the resulting row counts, missing values, joins, rolling features, database loads, and quality checks.
+
+The final dashboard also uses the OpenAI API to generate short summaries of test game prediction results. The prompt sends only the game facts needed for the summary and instructs the model not to add unsupported causes or conclusions. The summaries are stored in the PostgreSQL ai_summaries table and displayed in the Streamlit dashboard.
