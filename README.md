@@ -52,7 +52,6 @@ Standardized Linear Regression coefficients were used for interpretation. Game t
 The selected KNN model writes predictions for all 242 machine learning rows to the PostgreSQL model_predictions table.
 
 ## How to Run
-## How to Run
 ### 1. Prerequisites
 
 - Python 3.13
@@ -62,7 +61,12 @@ The selected KNN model writes predictions for all 242 machine learning rows to t
 - OpenAI API key
 
 ### 2. Clone the Repository
-Clone GitHub repository (https://github.com/UMHali/bmkt670-finalproject) and open the project folder in Visual Studio Code or a terminal. Run the following commands from the main project folder.
+Clone the GitHub repository:
+```bash
+git clone https://github.com/UMHali/bmkt670-finalproject.git
+cd bmkt670-finalproject
+```
+Open the project folder in Visual Studio Code or a terminal. Run all remaining commands from the main project folder.
 
 ### 3. Create a Virtual Environment
 Create a virtual environment:
@@ -127,12 +131,24 @@ Run the full pipeline before opening the dashboard.
 Open the local URL displayed in the terminal.
 
 ### Troubleshooting
-On macOS, an existing PostgreSQL library environment variable may conflict with Streamlit or PyArrow. If this occurs, run the pipeline and dashboard using:
-```
-env -u DYLD_LIBRARY_PATH python run_pipeline.py
+On macOS, PostgreSQL library settings may conflict with PyArrow when Streamlit displays charts or tables. If an ImportError occurs with the message `Symbol not found: _iconv`, run the dashboard using:
+```bash
 env -u DYLD_LIBRARY_PATH streamlit run dashboard/app.py
 ```
+If the same library conflict occurs when running the pipeline, use:
+```bash
+env -u DYLD_LIBRARY_PATH python run_pipeline.py
+```
+These commands temporarily remove the conflicting environment variable without permanently changing the computer's settings.
+
 If an API request fails, check the API key, subscription, and available request limits before trying again.
+
+### Clone Verification
+On December 6, 2026, I cloned the repository into a new folder and followed the README using a new Python virtual environment and an empty PostgreSQL database.
+
+The pipeline successfully downloaded all 37 Meteostat weather files, loaded 243 historical games and 242 machine learning rows, passed all data quality checks, and generated 81 AI summaries. The model results matched the original project, including the KNN test MAE of 16.02 minutes.
+
+All three dashboard pages were tested successfully after using the macOS troubleshooting command documented above.
 
 ## Dashboard
 The Streamlit dashboard reads live data from PostgreSQL rather than CSV files.
